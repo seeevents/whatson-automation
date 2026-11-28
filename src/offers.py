@@ -244,6 +244,7 @@ def process_source(caption: str, venue_name: str, handle: str, image_url: str, t
     """Coeur du traitement d'une legende (ligne Airtable ou post scrape directement)."""
     if not _prefilter_ok(caption):
         return {"action": "skip", "note": "aucun mot-cle d'offre"}
+    claude_client.set_context("offers", f"{venue_name} @{handle}")
     offer = extract_offer(caption, venue_name, today)
     if not offer:
         return {"action": "skip", "note": "pas une offre recurrente"}

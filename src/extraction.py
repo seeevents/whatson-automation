@@ -33,13 +33,14 @@ def _extract_title_only(caption: str) -> str:
     """Appel Claude MINIMAL (economie de credits) - uniquement le titre,
     utilise quand la date est deja sure via les regles Python."""
     response = claude_client.call_claude(
-        TITLE_ONLY_SYSTEM_PROMPT, f"Texte Instagram : {caption}", max_tokens=256
+        TITLE_ONLY_SYSTEM_PROMPT, f"Texte Instagram : {caption}", max_tokens=256,
+        model=claude_client.SMALL_MODEL,
     )
     result = claude_client.extract_json_from_response(response)
     return result.get("titre", "")
 
 
-def _extract_from_caption(caption: str, published_timestamp: str) -> dict[str, str]:
+def _extract_from_caption(caption: str, published_timestamp: str, model: str | None = None) -> dict[str, str]:
     user_message = (
         f"Analyse ce texte Instagram (type de contenu : Post) : {caption}\n"
         f"Sache que ce post a ete publie le : {published_timestamp}. Utilise cette date "
@@ -47,7 +48,7 @@ def _extract_from_caption(caption: str, published_timestamp: str) -> dict[str, s
         f"texte dit 'today', 'tomorrow', 'this Saturday', etc."
     )
     response = claude_client.call_claude(
-        POST_EXTRACTION_SYSTEM_PROMPT, user_message, max_tokens=1024
+        POST_EXTRACTION_SYSTEM_PROMPT, user_message, max_tokens=1024, model=model
     )
     return claude_client.extract_json_from_response(response)
 
@@ -94,6 +95,7 @@ def process_post(account: accounts.Account, post: dict) -> None:
     post_url = post.get("url", "")
     if not post_url or dedup.already_processed(post_url):
         return
+    claude_client.set_context("extraction", post_url)
 
     caption = post.get("caption", "") or ""
     timestamp = post.get("timestamp", "")
