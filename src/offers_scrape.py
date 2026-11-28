@@ -67,8 +67,10 @@ def run(batch_number: str | None = None, write: bool | None = None) -> list[dict
             caption = post.get("caption") or ""
             if not offers._prefilter_ok(caption):
                 continue
+            pid = post.get("shortCode") or post.get("url") or post.get("id") or ""
             try:
-                res = offers.process_source(caption, v["name"], handle, post.get("displayUrl") or "", today, write)
+                res = offers.process_source(caption, v["name"], handle, post.get("displayUrl") or "", today, write,
+                                            item_key=f"post:{pid}" if pid else "")
             except Exception as exc:  # noqa: BLE001
                 res = {"action": "error", "note": f"{v['name']}: {type(exc).__name__}: {str(exc)[:200]}"}
             res["venue"] = v["name"]
