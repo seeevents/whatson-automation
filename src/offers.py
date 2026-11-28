@@ -237,10 +237,29 @@ def process_record(record: dict, today: str, write: bool) -> dict:
     return process_source(
         f.get(settings.FLD_LEGENDE, "") or "", f.get(settings.FLD_VENUE_NAME, "") or "",
         ps._normalize_handle(f.get(settings.FLD_INSTAGRAM, "") or ""),
-        f.get(settings.FLD_IMAGE_URL, "") or "", today, write)
+        f.get(settings.FLD_IMAGE_URL, "") or "", today, write, item_key=f"row:{record['id']}")
 
 
-def process_source(caption: str, venue_name: str, handle: str, image_url: str, today: str, write: bool) -> dict:
+_DONE_ACTIONS = {"skip", "skip_duplicate", "create", "update", "update_verified_only"}
+
+
+def process_source(caption: str, venue_name: str, handle: str, image_url: str, today: str, write: bool,
+                   item_key: str = "") -> dict:
+    """Enveloppe : un meme post/ligne n'est envoye a l'IA qu'une seule fois (marqueur offer-seen:<cle>,
+    verifie AVANT l'appel Claude, pose seulement quand la decision est definitive)."""
+    marker = f"offer-seen:{item_key}" if item_key else ""
+    if marker and write and dedup.already_processed(marker):
+        return {"action": "skip_seen", "note": "deja analyse (aucun appel IA)"}
+    res = _process_source(caption, venue_name, handle, image_url, today, write)
+    if marker and write and res.get("action") in _DONE_ACTIONS:
+        try:
+            dedup.mark_processed(marker)
+        except Exception:  # noqa: BLE001
+            pass
+    return res
+
+
+def _process_source(caption: str, venue_name: str, handle: str, image_url: str, today: str, write: bool) -> dict:
     """Coeur du traitement d'une legende (ligne Airtable ou post scrape directement)."""
     if not _prefilter_ok(caption):
         return {"action": "skip", "note": "aucun mot-cle d'offre"}
