@@ -12,6 +12,9 @@ import json
 import logging
 import re
 import time
+import atexit
+import contextvars
+from collections import defaultdict
 from typing import Any
 
 import requests
@@ -26,6 +29,34 @@ MAX_RETRIES = 3
 
 
 SMALL_MODEL = CLAUDE_SMALL_MODEL  # a passer en model=... pour les petites taches
+
+
+_ctx: contextvars.ContextVar[tuple[str, str]] = contextvars.ContextVar("claude_ctx", default=("?", ""))
+_totals: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0, 0, 0])
+
+
+def set_context(step: str, item: str = "") -> None:
+    """Etiquette les appels suivants (etape + identifiant du post/ligne) pour le suivi des couts."""
+    _ctx.set((step, item))
+
+
+def _record_usage(resp_json: dict[str, Any], requested_model: str) -> None:
+    u = resp_json.get("usage") or {}
+    step, item = _ctx.get()
+    model = resp_json.get("model") or requested_model
+    i, o = u.get("input_tokens", 0), u.get("output_tokens", 0)
+    cr, cw = u.get("cache_read_input_tokens", 0), u.get("cache_creation_input_tokens", 0)
+    logger.info("CLAUDE_USAGE step=%s model=%s in=%s out=%s cache_read=%s cache_write=%s item=%s",
+                step, model, i, o, cr, cw, item[:120])
+    t = _totals[(step, model)]
+    t[0] += 1; t[1] += i; t[2] += o; t[3] += cr; t[4] += cw
+
+
+@atexit.register
+def log_usage_summary() -> None:
+    for (step, model), t in sorted(_totals.items()):
+        logger.info("CLAUDE_SUMMARY step=%s model=%s appels=%d in=%d out=%d cache_read=%d cache_write=%d",
+                    step, model, *t)
 
 
 class ClaudeError(Exception):
@@ -81,7 +112,12 @@ def call_claude(
                 # Capture le corps de la réponse pour un diagnostic précis (Anthropic renvoie
                 # un message d'erreur JSON détaillé, perdu si on se contente de raise_for_status).
                 raise ClaudeError(f"{resp.status_code} {resp.reason}: {resp.text[:1000]}")
-            return resp.json()
+            data = resp.json()
+            try:
+                _record_usage(data, body['model'])
+            except Exception:  # noqa: BLE001 - le suivi ne doit jamais casser un appel
+                pass
+            return data
         except requests.RequestException as exc:
             last_error = exc
             if attempt < MAX_RETRIES:

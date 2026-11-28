@@ -196,6 +196,7 @@ def _process_via_claude(record: dict) -> str:
     """Fallback Claude complet - utilise UNIQUEMENT quand la classification
     Python pure n'a pas assez de confiance pour trancher seule."""
     record_id = record["id"]
+    claude_client.set_context("tri", record_id)
     user_message = _build_user_message(record)
 
     try:
