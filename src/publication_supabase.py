@@ -444,11 +444,7 @@ def _publish(record: dict, event_time: tuple[int, int] | None) -> dict:
     caption = f.get(settings.FLD_LEGENDE, "") or ""
     image_url = f.get(settings.FLD_IMAGE_URL, "") or ""
 
-    if titre and _title_is_caption_fragment(titre, caption):
-        titre = ""  # un debut de legende n'est pas un titre : on cherche le nom de l'evenement/artiste
-    if not titre and date_str:
-        titre = _fallback_title(caption, venue_name)
-    if not titre or not date_str:
+    if not date_str:
         return _result("skipped_invalid", "titre ou date manquant, publication V2 ignoree.")
 
     venue, reason = _find_venue(handle, venue_name)
@@ -459,6 +455,14 @@ def _publish(record: dict, event_time: tuple[int, int] | None) -> dict:
                            f"plusieurs venues correspondent a {who} - non publie sur la V2, a verifier dans le back-office.")
         return _result("skipped_no_venue",
                        f"venue {who} introuvable dans le back-office - non publie sur la V2, a creer dans le back-office.")
+
+    # Titre : seulement une fois la venue trouvee (evite un appel IA a chaque passage pour les venues absentes du BO).
+    if titre and _title_is_caption_fragment(titre, caption):
+        titre = ""  # un debut de legende n'est pas un titre : on cherche le nom de l'evenement/artiste
+    if not titre:
+        titre = _fallback_title(caption, venue_name)
+    if not titre:
+        return _result("skipped_invalid", "titre introuvable (aucun nom d'evenement/artiste identifiable), publication V2 ignoree.")
 
     # Garde-fou : jamais d'event hors Bali (coordonnees de la venue ou lieu cite dans le texte).
     if geo_guard.coords_outside_bali(venue.get("latitude"), venue.get("longitude")):
