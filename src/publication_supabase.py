@@ -399,11 +399,12 @@ def _norm(t: str) -> str:
 
 
 def _title_is_caption_fragment(titre: str, caption: str) -> bool:
-    """True si le titre ressemble a une phrase/debut de legende plutot qu'a un nom d'evenement ou d'artiste."""
+    """True si le titre est le debut/une phrase de la legende plutot qu'un nom d'evenement ou d'artiste :
+    guillemet d'ouverture, points de suspension, tres long, ou debut de legende recopie (5 mots et +)."""
     t = (titre or "").strip()
     if not t:
         return False
-    if t.endswith(("...", "\u2026")) or len(t.split()) > 9 or len(t) > 80:
+    if t[0] in "\"'\u201c\u2018" or t.endswith(("...", "\u2026")) or len(t) > 120:
         return True
     nt, nc = _norm(t), _norm(caption)
     return len(nt.split()) >= 5 and bool(nc) and nc.startswith(nt)
@@ -462,7 +463,7 @@ def _publish(record: dict, event_time: tuple[int, int] | None) -> dict:
     # Garde-fou : jamais d'event hors Bali (coordonnees de la venue ou lieu cite dans le texte).
     if geo_guard.coords_outside_bali(venue.get("latitude"), venue.get("longitude")):
         return _result("skipped_outside_bali", f"{who}: coordonnees de la venue hors de Bali - non publie.")
-    where = geo_guard.text_outside_bali(f"{titre}\n{caption}")
+    where = geo_guard.text_outside_bali(f"{titre}\n{caption}") if venue.get("latitude") is None else None
     if where:
         return _result("skipped_outside_bali", f"lieu hors Bali ({where}) - non publie.")
 
