@@ -37,6 +37,7 @@ from difflib import SequenceMatcher
 import requests
 
 from config import settings
+from src import geo_guard
 from src import claude_client
 
 logger = logging.getLogger("whatson.publication_supabase")
@@ -385,16 +386,45 @@ def _note(image_note: str) -> str:
     return f" ATTENTION: {image_note}." if image_note else ""
 
 
+TITLE_SYSTEM_PROMPT = (
+    "Tu donnes le TITRE d'un evenement a Bali a partir de sa legende Instagram. Le titre est le NOM de l'evenement "
+    "(soiree, festival, concert, theme) ou, pour une annonce d'artiste, le NOM de l'artiste/DJ (6 mots maximum). "
+    "JAMAIS une phrase, un debut de legende, un slogan ni une description. Si aucun nom d'evenement ou d'artiste "
+    "n'est identifiable, renvoie un titre vide. Reponds uniquement avec un objet JSON : {\"titre\": \"...\"}"
+)
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[^a-z0-9 ]+", "", re.sub(r"\s+", " ", (t or "").lower())).strip()
+
+
+def _title_is_caption_fragment(titre: str, caption: str) -> bool:
+    """True si le titre ressemble a une phrase/debut de legende plutot qu'a un nom d'evenement ou d'artiste."""
+    t = (titre or "").strip()
+    if not t:
+        return False
+    if t.endswith(("...", "\u2026")) or len(t.split()) > 9 or len(t) > 80:
+        return True
+    nt, nc = _norm(t), _norm(caption)
+    return len(nt.split()) >= 5 and bool(nc) and nc.startswith(nt)
+
+
 def _fallback_title(caption: str, venue_name: str) -> str:
-    """Titre de secours quand l'extraction n'en a pas fourni (ex: post sans titre
-    clair) : premiere phrase/ligne de la legende, sinon 'Event at <venue>'."""
-    text = re.sub(r"https?://\S+|[@#]\S+", " ", caption or "")
-    for line in text.splitlines():
-        line = re.sub(r"\s+", " ", line).strip(" -–—•.:,!?\u200b")
-        if len(line) >= 4:
-            first = re.split(r"(?<=[.!?])\s", line, maxsplit=1)[0].strip(" .!?")
-            return (first or line)[:90]
-    return f"Event at {venue_name}".strip() if venue_name else ""
+    """Titre de secours : petit appel Haiku qui renvoie le NOM de l'evenement ou de l'artiste.
+    Jamais le debut de la legende ; vide si rien d'identifiable (l'event n'est alors pas publie)."""
+    text = re.sub(r"https?://\S+", " ", caption or "").strip()
+    if not text:
+        return ""
+    try:
+        claude_client.set_context("titre", venue_name)
+        response = claude_client.call_claude(
+            TITLE_SYSTEM_PROMPT, f"Lieu : {venue_name}\nLegende : {text[:1500]}",
+            max_tokens=80, model=claude_client.SMALL_MODEL)
+        titre = str(claude_client.extract_json_from_response(response).get("titre", "")).strip(" .!?\"'")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Titre de secours impossible: %s", exc)
+        return ""
+    return "" if _title_is_caption_fragment(titre, caption) else titre
 
 
 def _publish(record: dict, event_time: tuple[int, int] | None) -> dict:
@@ -413,6 +443,8 @@ def _publish(record: dict, event_time: tuple[int, int] | None) -> dict:
     caption = f.get(settings.FLD_LEGENDE, "") or ""
     image_url = f.get(settings.FLD_IMAGE_URL, "") or ""
 
+    if titre and _title_is_caption_fragment(titre, caption):
+        titre = ""  # un debut de legende n'est pas un titre : on cherche le nom de l'evenement/artiste
     if not titre and date_str:
         titre = _fallback_title(caption, venue_name)
     if not titre or not date_str:
@@ -426,6 +458,13 @@ def _publish(record: dict, event_time: tuple[int, int] | None) -> dict:
                            f"plusieurs venues correspondent a {who} - non publie sur la V2, a verifier dans le back-office.")
         return _result("skipped_no_venue",
                        f"venue {who} introuvable dans le back-office - non publie sur la V2, a creer dans le back-office.")
+
+    # Garde-fou : jamais d'event hors Bali (coordonnees de la venue ou lieu cite dans le texte).
+    if geo_guard.coords_outside_bali(venue.get("latitude"), venue.get("longitude")):
+        return _result("skipped_outside_bali", f"{who}: coordonnees de la venue hors de Bali - non publie.")
+    where = geo_guard.text_outside_bali(f"{titre}\n{caption}")
+    if where:
+        return _result("skipped_outside_bali", f"lieu hors Bali ({where}) - non publie.")
 
     if callable(event_time):  # extraction d'heure (appel Claude) seulement une fois la venue trouvee
         event_time = event_time()
