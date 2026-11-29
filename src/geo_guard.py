@@ -9,11 +9,12 @@ import re
 BALI_LAT = (-8.95, -8.0)
 BALI_LNG = (114.40, 115.80)
 
+# Volontairement etroit : un lieu hors Bali doit etre cite COMME LIEU de l'event (in/at/@ ...) ou etre un
+# festival/lieu connu hors Bali. "DJ from Jakarta", "London Hutchins" ou "Bangkok" seuls ne rejettent rien.
 NON_BALI_STRONG = [
-    r"\bd?jakarta\b", r"\bdwp\b", r"\bwarehouse\s+project\b", r"\bjiexpo\b", r"\bkemayoran\b",
-    r"\bsurabaya\b", r"\bbandung\b", r"\bjogja\b", r"\byogyakarta\b", r"\bmedan\b", r"\bmakassar\b",
-    r"\blombok\b", r"\bsumba\b", r"\bflores\b", r"\bkuala\s+lumpur\b", r"\bbangkok\b",
-    r"\bsingapore\b", r"\bhong\s+kong\b", r"\bsydney\b", r"\bmelbourne\b", r"\blondon\b",
+    r"\b(in|at|@)\s+d?jakarta\b", r"\bdjakarta\s+warehouse\b", r"\bdwp\s?\d{0,2}\b", r"\bwarehouse\s+project\b",
+    r"\bjiexpo\b", r"\bkemayoran\b",
+    r"\b(in|at|@)\s+(surabaya|bandung|jogja|yogyakarta|medan|makassar|lombok|sumba|flores)\b",
 ]
 BALI_MARKERS = (
     r"\bbali\b", r"\bcanggu\b", r"\bseminyak\b", r"\bubud\b", r"\buluwatu\b", r"\bkuta\b", r"\blegian\b",
