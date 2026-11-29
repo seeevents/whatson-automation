@@ -58,7 +58,7 @@ TITLE_SIMILARITY_MIN = 0.6      # titre "proche" pour considerer que c'est le me
 VENUE_NAME_SIMILARITY_MIN = 0.85
 VENUE_NAME_MARGIN = 0.05        # ecart minimum entre le meilleur et le 2e candidat (sinon ambigu)
 
-VENUE_COLUMNS = "id_venue,name,instagram_url,market,latitude,longitude"
+VENUE_COLUMNS = "id_venue,name,instagram_url,market,latitude,longitude,is_hidden,linked_venue_id"
 EVENT_COLUMNS = "id_event,title,date_time,end_date_time,categories,description,image_url,source_type,ticket_buy_url"
 
 # Event.categories is a jsonb list (an event can be e.g. DJ + Top event at
@@ -252,11 +252,40 @@ def _rehost_image(image_url: str) -> tuple[str, str]:
 # Recherche venue / event
 # --------------------------------------------------------------------------
 
-def _find_venue(handle: str, venue_name: str) -> tuple[dict | None, str]:
+def _pick_among_same_handle(rows: list[dict], venue_name: str, context: str) -> dict | None:
+    """Plusieurs venues partagent le meme compte Instagram (compte principal + antennes liees a d'autres
+    localisations, ex: Revolver Bali / Canggu / Seminyak). Regle : on ecarte les venues masquees ; si le texte
+    nomme clairement UNE antenne (mot distinctif de son nom), on prend celle-la ; sinon la venue principale
+    (non liee), identifiee par linked_venue_id vide ou, a defaut, par le nom identique au compte."""
+    rows = [r for r in rows if not r.get("is_hidden")]
+    if len(rows) == 1:
+        return rows[0]
+    if not rows:
+        return None
+    text = _normalize_text(f"{venue_name} {context}")
+    names = {r["id_venue"]: set(_normalize_text(r.get("name") or "").split()) for r in rows}
+    hits = []
+    for r in rows:
+        others = set().union(*(names[o["id_venue"]] for o in rows if o is not r))
+        distinct = {w for w in names[r["id_venue"]] - others if len(w) >= 4}
+        if distinct and any(re.search(rf"\b{re.escape(w)}\b", text) for w in distinct):
+            hits.append(r)
+    if len(hits) == 1:
+        return hits[0]
+    mains = [r for r in rows if not r.get("linked_venue_id")]
+    if len(mains) == 1:
+        return mains[0]
+    pool = mains or rows
+    same = [r for r in pool if _similarity(venue_name, r.get("name") or "") >= 0.95]
+    return same[0] if len(same) == 1 else None
+
+
+def _find_venue(handle: str, venue_name: str, context: str = "") -> tuple[dict | None, str]:
     """
     Retourne (venue, "") si trouvee de facon certaine, sinon (None, raison)
     avec raison = "no_venue" ou "ambiguous_venue".
-    1) correspondance exacte sur l'URL Instagram (requete ciblee)
+    1) correspondance exacte sur l'URL Instagram (requete ciblee) ; si plusieurs venues partagent le compte,
+       venue principale (ou antenne nommee dans le texte)
     2) secours : nom approximatif, uniquement s'il n'y a aucune ambiguite
     """
     if handle and re.fullmatch(r"[a-z0-9._]+", handle):
@@ -272,7 +301,8 @@ def _find_venue(handle: str, venue_name: str) -> tuple[dict | None, str]:
         if len(exact) == 1:
             return exact[0], ""
         if len(exact) > 1:
-            return None, "ambiguous_venue"
+            best = _pick_among_same_handle(exact, venue_name, context)
+            return (best, "") if best else (None, "ambiguous_venue")
 
     words = [w for w in _normalize_text(venue_name).split() if len(w) >= 3]
     if not words:
@@ -447,7 +477,7 @@ def _publish(record: dict, event_time: tuple[int, int] | None) -> dict:
     if not date_str:
         return _result("skipped_invalid", "titre ou date manquant, publication V2 ignoree.")
 
-    venue, reason = _find_venue(handle, venue_name)
+    venue, reason = _find_venue(handle, venue_name, caption)
     who = f"'{venue_name}' (@{handle})" if handle else f"'{venue_name}'"
     if not venue:
         if reason == "ambiguous_venue":
