@@ -20,6 +20,7 @@ import re
 from datetime import datetime
 
 from config import settings
+from src import geo_guard
 from src import airtable_client, claude_client, date_extractor, promo_classifier
 
 logger = logging.getLogger("whatson.tri")
@@ -27,7 +28,7 @@ logger = logging.getLogger("whatson.tri")
 # Lieux hors Bali frequemment mentionnes par erreur dans des posts de comptes bases a Bali
 NON_BALI_PLACES = [
     r"\bsumba\b", r"\blombok\b", r"\bjava\b(?!\s+coffee)", r"\bflores\b",
-    r"\bjakarta\b.*\bevent\b", r"\bitaly\b", r"\beurope\b", r"\bsingapore\b.*\bevent\b",
+    r"\bd?jakarta\b", r"\bdwp\b", r"\bitaly\b", r"\beurope\b", r"\bsingapore\b.*\bevent\b",
 ]
 
 # Contenus non-evenementiels frequemment extraits par erreur (annonces
@@ -60,7 +61,7 @@ Decide si cette ligne doit etre classee VALIDE (evenement actionnable, a publier
 - IGNORE explicitement les "pseudo-evenements" recurrents generiques meme s'ils mentionnent un jour de la semaine ou une heure : Happy Hour, Ladies Night, promo boissons, brunch du dimanche recurrent sans line-up/artiste/theme specifique, et toute offre commerciale repetitive sans contenu evenementiel distinctif. Le simple fait d'avoir un jour identifiable (ex: "Happy Hour every Friday") ne suffit PAS a valider ces cas - ce sont des promotions permanentes du lieu, pas des evenements ponctuels a publier.
 - IGNORE explicitement les promos de menu/plat/cocktail (ex: presentation d'un plat signature avec son prix, "Seaside Indulgence", nouveau cocktail du moment) meme si un horaire de service general est mentionne (ex: "Party starts at 2 PM" comme horaire d'ouverture habituel) - ce n'est PAS un evenement, c'est une promotion de carte/menu sans date specifique, tant qu'aucune date exacte ou jour de semaine ponctuel n'est explicitement associe a une occasion particuliere (pas juste l'horaire d'ouverture quotidien du lieu).
 - ATTENTION - EXCEPTION IMPORTANTE ET FREQUENTE : si le texte mentionne un DJ (nom propre ou "DJ [nom]") ou un live band/artiste live pour ce Happy Hour/Ladies Night/soiree, c'est un VRAI evenement a VALIDER normalement, meme si le titre generique dit "Ladies Night" ou "Happy Hour" - la presence d'un DJ ou d'un live band nomme est TOUJOURS le signal prioritaire qui l'emporte sur le caractere generique du nom de la soiree. Ne rejette jamais une Ladies Night ou un Happy Hour qui cite un DJ ou un groupe live.
-- IGNORE si l'evenement n'a manifestement pas lieu a Bali (autre ile indonesienne comme Sumba, ou etranger).
+- IGNORE si l'evenement n'a pas lieu a Bali : Jakarta/Djakarta (ex: Djakarta Warehouse Project / DWP), Java, Surabaya, Bandung, Lombok, Sumba, Flores, ou l'etranger - MEME si le compte qui poste est base a Bali ou relaie l'annonce. Une annonce d'artiste ou de festival dont le lieu est hors Bali est aussi IGNORE.
 - IGNORE si le texte est un post generique sans evenement precis (ex: horaires d'ouverture hebdomadaires sur les 7 jours, promo generale sans date).
 - IGNORE si le contenu ne decrit pas clairement UN evenement (ou une serie d'evenements identifiable, ex: calendrier hebdo/mensuel) avec venue + date + sujet identifiables - un contenu flou, une simple photo d'ambiance sans texte d'evenement, ou une promo generale sans aucun element concret doit etre Ignore.
 - IGNORE si le texte concerne une offre d'emploi ou un post non-evenementiel.
@@ -180,6 +181,16 @@ def process_one_record(record: dict) -> tuple[str, bool]:
     d'être perdue silencieusement).
     """
     record_id = record["id"]
+
+    # Garde-fou geographique deterministe : lieu hors Bali nomme sans aucun repere Bali -> Ignore sans appel IA.
+    f0 = record["fields"]
+    where = geo_guard.text_outside_bali(
+        " ".join(str(f0.get(k) or "") for k in (settings.FLD_TITRE, settings.FLD_LEGENDE, settings.FLD_ALERTE)))
+    if where:
+        airtable_client.update_record(
+            settings.AIRTABLE_TABLE_EVENTS, record_id,
+            {settings.FLD_STATUT: settings.STATUT_IGNORE, settings.FLD_ALERTE: f"Hors Bali ({where}) - ignore."})
+        return settings.STATUT_IGNORE, True
 
     success, status, corrected_date = _try_python_classification(record)
     if success:

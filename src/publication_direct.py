@@ -517,6 +517,8 @@ def _run_v2_only(dry_run_record_ids: list[str] | None = None) -> dict[str, int]:
                     record, "CREATED" if v2_status == "created" else "UPDATED", v2["message"], ""
                 )
                 new_status = settings.STATUT_RAPPORTE
+            elif v2_status == "skipped_outside_bali":
+                new_status = settings.STATUT_IGNORE
             elif v2_status in ("skipped_manual_exists", "skipped_invalid"):
                 new_status = settings.STATUT_RAPPORTE
             elif v2_status in ("skipped_no_venue", "skipped_ambiguous_venue"):
