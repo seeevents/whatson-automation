@@ -5,16 +5,16 @@ from __future__ import annotations
 
 import re
 
-# Bali + Nusa Penida/Lembongan/Ceningan (lat, lng)
-BALI_LAT = (-8.95, -8.0)
-BALI_LNG = (114.40, 115.80)
+# Zone couverte : Bali + Nusa Penida/Lembongan/Ceningan + Lombok + iles Gili (lat, lng)
+BALI_LAT = (-9.10, -8.00)
+BALI_LNG = (114.40, 116.90)
 
 # Volontairement etroit : un lieu hors Bali doit etre cite COMME LIEU de l'event (in/at/@ ...) ou etre un
 # festival/lieu connu hors Bali. "DJ from Jakarta", "London Hutchins" ou "Bangkok" seuls ne rejettent rien.
 NON_BALI_STRONG = [
     r"\b(in|at|@)\s+d?jakarta\b", r"\bdjakarta\s+warehouse\b", r"\bdwp\s?\d{0,2}\b", r"\bwarehouse\s+project\b",
     r"\bjiexpo\b", r"\bkemayoran\b",
-    r"\b(in|at|@)\s+(surabaya|bandung|jogja|yogyakarta|medan|makassar|lombok|sumba|flores)\b",
+    r"\b(in|at|@)\s+(surabaya|bandung|jogja|yogyakarta|medan|makassar|sumba|flores)\b",
 ]
 BALI_MARKERS = (
     r"\bbali\b", r"\bcanggu\b", r"\bseminyak\b", r"\bubud\b", r"\buluwatu\b", r"\bkuta\b", r"\blegian\b",
@@ -22,6 +22,7 @@ BALI_MARKERS = (
     r"\bberawa\b", r"\bbatu\s+bolong\b", r"\becho\s+beach\b", r"\bumalas\b", r"\bpetitenget\b",
     r"\bdenpasar\b", r"\bungasan\b", r"\bbingin\b", r"\bpadang\s+padang\b", r"\btabanan\b",
     r"\bkerobokan\b", r"\bmunggu\b", r"\bcemagi\b", r"\bseseh\b", r"\blovina\b", r"\bamed\b",
+    r"\bgili\b", r"\blombok\b", r"\bsenggigi\b", r"\bmandalika\b", r"\bkuta\s+lombok\b",
 )
 _STRONG = re.compile("|".join(NON_BALI_STRONG), re.I)
 _BALI = re.compile("|".join(BALI_MARKERS), re.I)
